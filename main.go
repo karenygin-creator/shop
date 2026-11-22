@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -12,6 +14,10 @@ type Product struct {
 	ID    int     `json:"id"`
 	Name  string  `json:"name"`
 	Price float64 `json:"price"`
+}
+type UpdateProduct struct {
+	Name  *string  `json:"name"`
+	Price *float64 `json:"price"`
 }
 
 //
@@ -39,7 +45,7 @@ func main() {
 	})
 	app.Get("/products", func(c fiber.Ctx) error {
 		rows, err := db.Query(context.Background(),
-			"SELECT id,name, price FROM products")
+			"SELECT id,name, price FROM products ORDER BY id")
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Unable to fetch products",
@@ -92,6 +98,73 @@ func main() {
 			})
 		}
 		return c.JSON(product)
+	})
+	app.Put("/products/:id", func(c fiber.Ctx) error {
+		id := fiber.Params[int](c, "id")
+		var product Product
+		if err := c.Bind().Body(&product); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": "Некорректные данные",
+			})
+		}
+		err := db.QueryRow(context.Background(), `
+			UPDATE products SET name = $1, price = $2 WHERE id = $3 RETURNING id, name, price`,
+			product.Name, product.Price, id).Scan(&product.ID, &product.Name, &product.Price)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c.Status(404).JSON(fiber.Map{
+				"error": "Product not found",
+			})
+		}
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{
+				"error": "Unable to fetch product",
+			})
+		}
+		return c.JSON(product)
+	})
+	app.Patch("/products/:id", func(c fiber.Ctx) error {
+		id := fiber.Params[int](c, "id")
+		var data UpdateProduct
+		if err := c.Bind().Body(&data); err != nil {
+			return c.Status(400).JSON(fiber.Map{
+				"error": "Некорректные данные",
+			})
+		}
+		var product Product
+		err := db.QueryRow(context.Background(), `
+			UPDATE products SET name = COALESCE($1,name), price = COALESCE($2,price) WHERE id = $3 RETURNING id, name, price`,
+			data.Name, data.Price, id).Scan(&product.ID, &product.Name, &product.Price)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c.Status(404).JSON(fiber.Map{
+				"error": "Product not found",
+			})
+		}
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{
+				"error": "Unable to fetch product",
+			})
+		}
+		return c.JSON(product)
+	})
+	app.Delete("/products/:id", func(c fiber.Ctx) error {
+		id := fiber.Params[int](c, "id")
+		var deleteID int
+
+		err := db.QueryRow(context.Background(), `
+			DELETE FROM products WHERE id = $1 RETURNING id`, id).Scan(&deleteID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c.Status(404).JSON(fiber.Map{
+				"error": "Product not found",
+			})
+		}
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{
+				"error": "Unable to fetch product",
+			})
+		}
+		return c.JSON(fiber.Map{
+			"message": "Product deleted",
+		})
 	})
 	//app.Delete("/products/:id", func(c fiber.Ctx) error {
 	//	id := fiber.Params[int](c, "id")
