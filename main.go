@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Product struct {
@@ -12,67 +14,141 @@ type Product struct {
 	Price float64 `json:"price"`
 }
 
-var products = []Product{
-	{ID: 1, Name: "Apple", Price: 100},
-	{ID: 2, Name: "Banana", Price: 200},
-	{ID: 3, Name: "Orange", Price: 300},
-}
+//
+//var products = []Product{
+//	{ID: 1, Name: "Apple", Price: 100},
+//	{ID: 2, Name: "Banana", Price: 200},
+//	{ID: 3, Name: "Orange", Price: 300},
+//}
 
 func main() {
+	connString := "postgres://postgres:Admin@localhost:5433/shop"
+	db, err := pgxpool.New(context.Background(), connString)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	err = db.Ping(context.Background())
+	if err != nil {
+		log.Fatal("Error connecting to database")
+	}
+	log.Println("Connected to database")
 	app := fiber.New()
 	app.Get("/", func(c fiber.Ctx) error {
-		return c.SendFile("index.html")
+		return c.SendString("Backend work")
 	})
 	app.Get("/products", func(c fiber.Ctx) error {
+		rows, err := db.Query(context.Background(),
+			"SELECT id,name, price FROM products")
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Unable to fetch products",
+			})
+		}
+		defer rows.Close()
+		products := make([]Product, 0)
+		for rows.Next() {
+			var product Product
+			err = rows.Scan(&product.ID, &product.Name, &product.Price)
+			if err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+					"error": "Unable to fetch products",
+				})
+			}
+			products = append(products, product)
+		}
+		if err = rows.Err(); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Unable to fetch products",
+			})
+		}
 		return c.JSON(products)
 	})
 	app.Post("/products", func(c fiber.Ctx) error {
 		var product Product
-		err := c.Bind().Body(&product)
-		if err != nil {
+
+		if err := c.Bind().Body(&product); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"error": err,
 			})
 		}
-		product.ID = len(products) + 1
-		products = append(products, product)
+		err := db.QueryRow(context.Background(), `
+	INSERT INTO products (name, price) VALUES ($1, $2)RETURNING id`,
+			product.Name,
+			product.Price).Scan(&product.ID)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Not found"})
+		}
 		return c.Status(fiber.StatusCreated).JSON(product)
 	})
 	app.Get("/products/:id", func(c fiber.Ctx) error {
 		id := fiber.Params[int](c, "id")
-		for _, product := range products {
-			if product.ID == id {
-				return c.JSON(product)
-			}
+		var product Product
+		err := db.QueryRow(context.Background(), `
+	SELECT id,name, price FROM products WHERE id = $1`, id).Scan(&product.ID, &product.Name, &product.Price)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": "Unable to fetch product",
+			})
 		}
-		return c.Status(404).JSON(fiber.Map{
-			"message": "Product not found"})
+		return c.JSON(product)
 	})
-	app.Delete("/products/:id", func(c fiber.Ctx) error {
-		id := fiber.Params[int](c, "id")
-		for i, product := range products {
-			if product.ID == id {
-				products = append(products[:i], products[i+1:]...)
-				return c.JSON(fiber.Map{
-					"message": "Product deleted",
-				})
-			}
-		}
-		return c.Status(404).JSON(fiber.Map{
-			"message": "Product not found"})
-	})
-	app.Post("/products/:id/delete", func(c fiber.Ctx) error {
-		id := fiber.Params[int](c, "id")
-		for i, product := range products {
-			if product.ID == id {
-				products = append(products[:i], products[i+1:]...)
-				return c.JSON(fiber.Map{
-					"message": "Product deleted",
-				})
-			}
-		}
-		return c.Status(404).JSON(fiber.Map{
-			"message": "Product not found"})
-	})
+	//app.Delete("/products/:id", func(c fiber.Ctx) error {
+	//	id := fiber.Params[int](c, "id")
+	//	for i, product := range products {
+	//		if product.ID == id {
+	//			products = append(products[:i], products[i+1:]...)
+	//			return c.JSON(fiber.Map{
+	//				"message": "Product deleted",
+	//			})
+	//		}
+	//	}
+	//	return c.Status(404).JSON(fiber.Map{
+	//		"message": "Product not found"})
+	//})
+	//app.Put("/products/:id", func(c fiber.Ctx) error {
+	//	id := fiber.Params[int](c, "id")
+	//	var newProduct Product
+	//	if err := c.Bind().Body(&newProduct); err != nil {
+	//		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+	//			"error": "Некорректные данные",
+	//		})
+	//	}
+	//	for i, product := range products {
+	//		if product.ID == id {
+	//			newProduct.ID = id
+	//			products[i] = newProduct
+	//			return c.JSON(newProduct)
+	//		}
+	//	}
+	//	return c.Status(404).JSON(fiber.Map{
+	//		"message": "Product not found"})
+	//})
+	//app.Patch("/products/:id", func(c fiber.Ctx) error {
+	//	id := fiber.Params[int](c, "id")
+	//	var data struct {
+	//		Name  *string  `json:"name"`
+	//		Price *float64 `json:"price"`
+	//	}
+	//	if err := c.Bind().Body(&data); err != nil {
+	//		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+	//			"error": "Некорректные данные",
+	//		})
+	//	}
+	//	for i := range products {
+	//		if products[i].ID == id {
+	//			if data.Name != nil {
+	//				products[i].Name = *data.Name
+	//			}
+	//			if data.Price != nil {
+	//				products[i].Price = *data.Price
+	//			}
+	//			return c.JSON(products[i])
+	//		}
+	//	}
+	//	return c.Status(404).JSON(fiber.Map{
+	//		"message": "Product not found"})
+	//})
+
 	log.Fatal(app.Listen(":3000"))
 }
