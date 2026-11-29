@@ -7,4 +7,4 @@ RUN go mod download
 COPY . .
 EXPOSE 3000
 
-CMD["air"]
+CMD ["air"]
