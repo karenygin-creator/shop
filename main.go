@@ -55,33 +55,60 @@ func main() {
 	app.Get("/", func(c fiber.Ctx) error {
 		return c.SendString("Backend work")
 	})
-	app.Get("/products", func(c fiber.Ctx) error {
+	app.Get("/todos", func(c fiber.Ctx) error {
 		rows, err := db.Query(context.Background(),
-			"SELECT id,name, price FROM products ORDER BY id")
+			"SELECT id,title, discription FROM todos ORDER BY id")
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Unable to fetch products",
 			})
 		}
 		defer rows.Close()
-		products := make([]Product, 0)
+		todos := make([]Todo, 0)
 		for rows.Next() {
-			var product Product
-			err = rows.Scan(&product.ID, &product.Name, &product.Price)
+			var todo Todo
+			err = rows.Scan(&todo.ID, &todo.Title, &todo.Discription)
 			if err != nil {
 				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 					"error": "Unable to fetch products",
 				})
 			}
-			products = append(products, product)
+			todos = append(todos, todo)
 		}
 		if err = rows.Err(); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Unable to fetch products",
 			})
 		}
-		return c.JSON(products)
+		return c.JSON(todos)
 	})
+	//app.Get("/products", func(c fiber.Ctx) error {
+	//	rows, err := db.Query(context.Background(),
+	//		"SELECT id,name, price FROM products ORDER BY id")
+	//	if err != nil {
+	//		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+	//			"error": "Unable to fetch products",
+	//		})
+	//	}
+	//	defer rows.Close()
+	//	products := make([]Product, 0)
+	//	for rows.Next() {
+	//		var product Product
+	//		err = rows.Scan(&product.ID, &product.Name, &product.Price)
+	//		if err != nil {
+	//			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+	//				"error": "Unable to fetch products",
+	//			})
+	//		}
+	//		products = append(products, product)
+	//	}
+	//	if err = rows.Err(); err != nil {
+	//		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+	//			"error": "Unable to fetch products",
+	//		})
+	//	}
+	//	return c.JSON(products)
+	//})
 	app.Post("/todos", func(c fiber.Ctx) error {
 		var todo Todo
 
