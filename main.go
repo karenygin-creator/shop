@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"os"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +21,11 @@ type UpdateProduct struct {
 	Name  *string  `json:"name"`
 	Price *float64 `json:"price"`
 }
+type Todo struct {
+	ID          int    `json:"id"`
+	Title       string `json:"title"`
+	Discription string `json:"discription"`
+}
 
 //
 //var products = []Product{
@@ -28,7 +35,12 @@ type UpdateProduct struct {
 //}
 
 func main() {
-	connString := "postgres://postgres:Admin@localhost:5433/shop"
+	connString := fmt.Sprintf("postgres://%s:%s@%s:%s/%s",
+		os.Getenv("DB_USER"),
+		os.Getenv("DB_PASSWORD"),
+		os.Getenv("DB_HOST"),
+		os.Getenv("DB_PORT"),
+		os.Getenv("DB_NAME"))
 	db, err := pgxpool.New(context.Background(), connString)
 	if err != nil {
 		log.Fatal(err)
@@ -70,23 +82,40 @@ func main() {
 		}
 		return c.JSON(products)
 	})
-	app.Post("/products", func(c fiber.Ctx) error {
-		var product Product
+	app.Post("/todos", func(c fiber.Ctx) error {
+		var todo Todo
 
-		if err := c.Bind().Body(&product); err != nil {
+		if err := c.Bind().Body(&todo); err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"error": err,
 			})
 		}
 		err := db.QueryRow(context.Background(), `
-	INSERT INTO products (name, price) VALUES ($1, $2)RETURNING id`,
-			product.Name,
-			product.Price).Scan(&product.ID)
+	INSERT INTO todos (title, discription) VALUES ($1, $2)RETURNING id`,
+			todo.Title,
+			todo.Discription).Scan(&todo.ID)
 		if err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Not found"})
 		}
-		return c.Status(fiber.StatusCreated).JSON(product)
+		return c.Status(fiber.StatusCreated).JSON(todo)
 	})
+	//app.Post("/products", func(c fiber.Ctx) error {
+	//	var product Product
+	//
+	//	if err := c.Bind().Body(&product); err != nil {
+	//		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+	//			"error": err,
+	//		})
+	//	}
+	//	err := db.QueryRow(context.Background(), `
+	//INSERT INTO products (name, price) VALUES ($1, $2)RETURNING id`,
+	//		product.Name,
+	//		product.Price).Scan(&product.ID)
+	//	if err != nil {
+	//		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Not found"})
+	//	}
+	//	return c.Status(fiber.StatusCreated).JSON(product)
+	//})
 	app.Get("/products/:id", func(c fiber.Ctx) error {
 		id := fiber.Params[int](c, "id")
 		var product Product
