@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 
+	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,8 +24,44 @@ type UpdateProduct struct {
 }
 type Todo struct {
 	ID          int    `json:"id"`
-	Title       string `json:"title"`
-	Discription string `json:"discription"`
+	Title       string `json:"title" validate:"required,min=3,max=255"`
+	Discription string `json:"discription" validate:"required,min=10,max=255"`
+}
+type StructurValidator struct {
+	validate *validator.Validate
+}
+
+func (v *StructurValidator) Validate(data any) error {
+	return v.validate.Struct(data)
+}
+func formatValidationErrors(err error) fiber.Map {
+	errorsMap := fiber.Map{}
+	var validationErrors validator.ValidationErrors
+	if errors.As(err, &validationErrors) {
+		for _, fieldError := range validationErrors {
+			switch fieldError.Field() {
+			case "Title":
+				switch fieldError.Tag() {
+				case "required":
+					errorsMap["title"] = "Название обязательно"
+				case "min":
+					errorsMap["title"] = "Название должно содержать минимум 3 символа"
+				case "max":
+					errorsMap["title"] = "Название должно быть максимум 255 символов"
+				}
+			case "Discription":
+				switch fieldError.Tag() {
+				case "required":
+					errorsMap["discription"] = "Описание обязательно"
+				case "min":
+					errorsMap["discription"] = "Описание должно содержать минимум 10 символов"
+				case "max":
+					errorsMap["discription"] = "Описание должно быть максимум 255 символов"
+				}
+			}
+		}
+	}
+	return errorsMap
 }
 
 //
@@ -51,7 +88,9 @@ func main() {
 		log.Fatal("Error connecting to database")
 	}
 	log.Println("Connected to database")
-	app := fiber.New()
+	app := fiber.New(fiber.Config{
+		StructValidator: &StructurValidator{validate: validator.New()},
+	})
 	app.Get("/", func(c fiber.Ctx) error {
 		return c.SendString("Backend work")
 	})
@@ -113,8 +152,14 @@ func main() {
 		var todo Todo
 
 		if err := c.Bind().Body(&todo); err != nil {
+			var validationErrors validator.ValidationErrors
+			if errors.As(err, &validationErrors) {
+				return c.Status(400).JSON(fiber.Map{
+					"error": formatValidationErrors(err),
+				})
+			}
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-				"error": err,
+				"error": "Invalid Json",
 			})
 		}
 		err := db.QueryRow(context.Background(), `
